@@ -200,11 +200,11 @@ impl PostgresCdc {
                 ));
             }
             let tables: Vec<String> = self.tables.iter().map(|t| quoted_table(t)).collect();
-            sqlx::query(&format!(
+            sqlx::query(crate::driver::trusted_sql(format!(
                 "CREATE PUBLICATION {} FOR TABLE {}",
                 quoted(&self.publication),
                 tables.join(", ")
-            ))
+            )))
             .execute(pool)
             .await
             .map_err(|e| format!("PostgreSQL CREATE PUBLICATION failed: {e}"))?;

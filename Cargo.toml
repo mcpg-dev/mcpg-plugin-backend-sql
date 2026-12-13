@@ -1,6 +1,6 @@
 [package]
 name = "mcpg-plugin-backend-sql"
-version = "0.2.12"
+version = "0.2.13"
 license = "Apache-2.0"
 edition = "2024"
 description = "SQL database binding plugin for mcpg (Postgres, MySQL/MariaDB, SQLite)"
@@ -42,15 +42,15 @@ sql-gcp-iam = []
 sql-aurora-failover = []
 
 [dependencies]
-mcpg-plugin-protocol = { git = "https://github.com/mcpg-dev/mcpg-plugin-protocol", tag = "v0.1.0-rc.22", version = "=0.1.0-rc.22" }
+mcpg-plugin-protocol = { git = "https://github.com/mcpg-dev/mcpg-plugin-protocol", tag = "v0.1.0-rc.24", version = "=0.1.0-rc.24" }
 # Unified HostHandle surface (span / metric / audit /
 # resolve_secret / config_snapshot). The plugin stores a
 # `HostHandle` on `Self` and routes per-call observability through
 # it ALONGSIDE the existing internal `tracing::span!` / `metrics::*`
 # calls; the coexistence is intentional.
-mcpg-plugin-sdk = { git = "https://github.com/mcpg-dev/mcpg-plugin-sdk", tag = "v0.1.0-rc.29", version = "=0.1.0-rc.29", features = ["static-firstparty"] }
-mcpg-plugin-host = { git = "https://github.com/mcpg-dev/mcpg-plugin-host", tag = "v0.1.0-rc.29", version = "=0.1.0-rc.29" }
-mcpg-sensitive = { git = "https://github.com/mcpg-dev/mcpg-sensitive", tag = "v0.1.0-rc.18", version = "=0.1.0-rc.18" }
+mcpg-plugin-sdk = { git = "https://github.com/mcpg-dev/mcpg-plugin-sdk", tag = "v0.1.0-rc.31", version = "=0.1.0-rc.31", features = ["static-firstparty"] }
+mcpg-plugin-host = { git = "https://github.com/mcpg-dev/mcpg-plugin-host", tag = "v0.1.0-rc.31", version = "=0.1.0-rc.31" }
+mcpg-sensitive = { git = "https://github.com/mcpg-dev/mcpg-sensitive", tag = "v0.1.0-rc.20", version = "=0.1.0-rc.20" }
 anyhow         = "1"
 async-trait    = "0.1"
 base64         = "0.23"
@@ -78,7 +78,9 @@ parking_lot    = "0.12"
 rust_decimal   = { version = "1", features = ["db-postgres"] }
 serde          = { version = "1", features = ["derive"] }
 serde_json     = "1"
-sqlx           = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "any", "uuid", "chrono", "json", "rust_decimal"] }
+# `macros` is the only sqlx feature that enables `Executor::describe`
+# (parameter types and column nullability for the generated schemas).
+sqlx           = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "any", "uuid", "chrono", "json", "rust_decimal", "macros"] }
 # The crypto provider the plugin installs: a build that links both rustls
 # providers has none by default, and sqlx verifies a `verify-ca` server
 # with a verifier built from the default.

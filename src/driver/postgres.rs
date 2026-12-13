@@ -14,9 +14,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgRow};
-use sqlx::{Acquire, Column, Row, TypeInfo};
+use sqlx::{Acquire, Column, Row, SqlSafeStr, TypeInfo};
 
-use crate::driver::{ConnectCfg, ConnectOutcome, ExecCtx, PoolHandle, RowBatch, SqlDriver};
+use crate::driver::{
+    ConnectCfg, ConnectOutcome, ExecCtx, PoolHandle, RowBatch, SqlDriver, trusted_sql,
+};
 use crate::errors::SqlError;
 use crate::in_flight::BackendId;
 use crate::params::{BoundParam, PreparedStmt};
@@ -518,7 +520,7 @@ impl SqlDriver for PostgresDriver {
                 ));
             }
         };
-        let described = sqlx::Executor::describe(pool, sql)
+        let described = sqlx::Executor::describe(pool, trusted_sql(sql).into_sql_str())
             .await
             .map_err(SqlError::from_execute)?;
         let Some(either) = described.parameters() else {
@@ -549,7 +551,7 @@ impl SqlDriver for PostgresDriver {
                 ));
             }
         };
-        let described = sqlx::Executor::describe(pool, sql)
+        let described = sqlx::Executor::describe(pool, trusted_sql(sql).into_sql_str())
             .await
             .map_err(SqlError::from_execute)?;
         let columns: Vec<crate::schema::OutputColumn> = described
@@ -635,7 +637,7 @@ pub(crate) fn query_pg<'q>(
     sql: &'q str,
     args: &'q [BoundParam],
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    let mut q = sqlx::query(sql);
+    let mut q = sqlx::query(trusted_sql(sql));
     for arg in args {
         q = bind_pg(q, &arg.value);
     }

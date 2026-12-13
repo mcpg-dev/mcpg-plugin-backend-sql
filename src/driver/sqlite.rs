@@ -36,7 +36,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
 use sqlx::{Column, Row};
 
 use crate::driver::sqlite_ext::{self, ExtensionPolicy};
-use crate::driver::{ConnectCfg, ConnectOutcome, PoolHandle, RowBatch, SqlDriver};
+use crate::driver::{ConnectCfg, ConnectOutcome, PoolHandle, RowBatch, SqlDriver, trusted_sql};
 use crate::errors::SqlError;
 use crate::in_flight::BackendId;
 use crate::params::{BoundParam, PreparedStmt};
@@ -233,7 +233,7 @@ impl SqlDriver for SqliteDriver {
                 ));
             }
         };
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_sqlite(q, &arg.value);
         }
@@ -273,7 +273,7 @@ impl SqlDriver for SqliteDriver {
 
         // A cancel ends the statement with SQLITE_INTERRUPT, which
         // sqlx surfaces as an error mapped through `from_execute`.
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_sqlite(q, &arg.value);
         }
@@ -301,7 +301,7 @@ impl SqlDriver for SqliteDriver {
                 ));
             }
         };
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_sqlite(q, &arg.value);
         }
@@ -337,7 +337,7 @@ impl SqlDriver for SqliteDriver {
             );
         }
 
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_sqlite(q, &arg.value);
         }
@@ -405,9 +405,9 @@ fn finish_rows(rows: Vec<SqliteRow>) -> Result<RowBatch, SqlError> {
 
 /// Bind one JSON scalar to a SQLite prepared-statement argument.
 fn bind_sqlite<'q>(
-    q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+    q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
     v: &'q Value,
-) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
     match v {
         Value::Null => q.bind(Option::<String>::None),
         Value::Bool(b) => q.bind(*b),

@@ -37,6 +37,14 @@ pub struct ExecCtx<'a> {
     pub in_flight: Option<&'a InFlightRegistry>,
 }
 
+/// Marks SQL this plugin runs as audited for injection. Every such string is
+/// the operator's configured statement, which takes request data only as bind
+/// parameters, or a statement built from identifiers the config validator
+/// accepted (`is_safe_sql_identifier`) or quoted, and from server-issued ids.
+pub(crate) fn trusted_sql<S>(sql: S) -> sqlx::AssertSqlSafe<S> {
+    sqlx::AssertSqlSafe(sql)
+}
+
 #[cfg(feature = "postgres")]
 pub mod postgres;
 

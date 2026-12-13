@@ -13,7 +13,9 @@ use serde_json::{Map, Value};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlRow};
 use sqlx::{Column, Either, Executor, Row, TypeInfo};
 
-use crate::driver::{ConnectCfg, ConnectOutcome, ExecCtx, PoolHandle, RowBatch, SqlDriver};
+use crate::driver::{
+    ConnectCfg, ConnectOutcome, ExecCtx, PoolHandle, RowBatch, SqlDriver, trusted_sql,
+};
 use crate::errors::SqlError;
 use crate::in_flight::BackendId;
 use crate::params::{BoundParam, PreparedStmt};
@@ -110,7 +112,7 @@ impl SqlDriver for MysqlDriver {
         // Fast path: no session_vars → direct execute against the
         // pool, one round-trip.
         if session.is_empty() {
-            let mut q = sqlx::query(&stmt.sql);
+            let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             for arg in args {
                 q = bind_mysql(q, &arg.value);
             }
@@ -143,13 +145,13 @@ impl SqlDriver for MysqlDriver {
         // inline into the SET statement.
         let mut conn = pool.acquire().await.map_err(SqlError::from_execute)?;
         for (k, v) in session.values.iter() {
-            sqlx::query(&format!("SET @{k} = ?"))
+            sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                 .bind(v)
                 .execute(&mut *conn)
                 .await
                 .map_err(SqlError::from_execute)?;
         }
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_mysql(q, &arg.value);
         }
@@ -157,7 +159,7 @@ impl SqlDriver for MysqlDriver {
         // Always null the @vars even if the main query failed — the
         // teardown must run before the conn goes back to the pool.
         for k in session.values.keys() {
-            let _ = sqlx::query(&format!("SET @{k} = NULL"))
+            let _ = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                 .execute(&mut *conn)
                 .await;
         }
@@ -197,7 +199,7 @@ impl SqlDriver for MysqlDriver {
         };
 
         if session.is_empty() {
-            let mut q = sqlx::query(&stmt.sql);
+            let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             for arg in args {
                 q = bind_mysql(q, &arg.value);
             }
@@ -207,19 +209,19 @@ impl SqlDriver for MysqlDriver {
 
         let mut conn = pool.acquire().await.map_err(SqlError::from_execute)?;
         for (k, v) in session.values.iter() {
-            sqlx::query(&format!("SET @{k} = ?"))
+            sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                 .bind(v)
                 .execute(&mut *conn)
                 .await
                 .map_err(SqlError::from_execute)?;
         }
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_mysql(q, &arg.value);
         }
         let exec_result = q.execute(&mut *conn).await;
         for k in session.values.keys() {
-            let _ = sqlx::query(&format!("SET @{k} = NULL"))
+            let _ = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                 .execute(&mut *conn)
                 .await;
         }
@@ -270,19 +272,19 @@ impl SqlDriver for MysqlDriver {
             );
         }
         for (k, v) in session.values.iter() {
-            sqlx::query(&format!("SET @{k} = ?"))
+            sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                 .bind(v)
                 .execute(&mut *conn)
                 .await
                 .map_err(SqlError::from_execute)?;
         }
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_mysql(q, &arg.value);
         }
         let exec_result = q.fetch_all(&mut *conn).await;
         for k in session.values.keys() {
-            let _ = sqlx::query(&format!("SET @{k} = NULL"))
+            let _ = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                 .execute(&mut *conn)
                 .await;
         }
@@ -335,19 +337,19 @@ impl SqlDriver for MysqlDriver {
             );
         }
         for (k, v) in session.values.iter() {
-            sqlx::query(&format!("SET @{k} = ?"))
+            sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                 .bind(v)
                 .execute(&mut *conn)
                 .await
                 .map_err(SqlError::from_execute)?;
         }
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_mysql(q, &arg.value);
         }
         let exec_result = q.execute(&mut *conn).await;
         for k in session.values.keys() {
-            let _ = sqlx::query(&format!("SET @{k} = NULL"))
+            let _ = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                 .execute(&mut *conn)
                 .await;
         }
@@ -385,14 +387,14 @@ impl SqlDriver for MysqlDriver {
         };
         let mut conn = pool.acquire().await.map_err(SqlError::from_execute)?;
         for (k, v) in session.values.iter() {
-            sqlx::query(&format!("SET @{k} = ?"))
+            sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                 .bind(v)
                 .execute(&mut *conn)
                 .await
                 .map_err(SqlError::from_execute)?;
         }
 
-        let mut q = sqlx::query(&stmt.sql);
+        let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
         for arg in args {
             q = bind_mysql(q, &arg.value);
         }
@@ -429,7 +431,7 @@ impl SqlDriver for MysqlDriver {
             sets.push(current);
         }
         for k in session.values.keys() {
-            let _ = sqlx::query(&format!("SET @{k} = NULL"))
+            let _ = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                 .execute(&mut *conn)
                 .await;
         }
@@ -474,7 +476,7 @@ impl SqlDriver for MysqlDriver {
         // machinery. Using `format!` here is safe because
         // `connection_id` is a `u64` we captured ourselves, not
         // operator or caller input.
-        sqlx::query(&format!("KILL QUERY {connection_id}"))
+        sqlx::query(trusted_sql(format!("KILL QUERY {connection_id}")))
             .execute(pool)
             .await
             .map_err(SqlError::from_execute)?;

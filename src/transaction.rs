@@ -47,7 +47,7 @@ use serde_json::Value;
 use tracing::warn;
 
 use crate::config::DriverKind;
-use crate::driver::RowBatch;
+use crate::driver::{RowBatch, trusted_sql};
 use crate::errors::SqlError;
 use crate::params::{BoundParam, PreparedStmt};
 use crate::session::SessionVars;
@@ -296,7 +296,7 @@ pub(crate) mod mysql {
             session: &SessionVars,
         ) -> Result<(), SqlError> {
             for (k, v) in session.values.iter() {
-                sqlx::query(&format!("SET @{k} = ?"))
+                sqlx::query(trusted_sql(format!("SET @{k} = ?")))
                     .bind(v)
                     .execute(&mut **tx)
                     .await
@@ -315,7 +315,7 @@ pub(crate) mod mysql {
             session: &SessionVars,
         ) {
             for k in session.values.keys() {
-                if let Err(e) = sqlx::query(&format!("SET @{k} = NULL"))
+                if let Err(e) = sqlx::query(trusted_sql(format!("SET @{k} = NULL")))
                     .execute(&mut **tx)
                     .await
                 {
@@ -357,7 +357,7 @@ pub(crate) mod mysql {
                 self.put(tx);
                 return Err(e);
             }
-            let mut q = sqlx::query(&stmt.sql);
+            let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             for arg in args {
                 q = bind_mysql(q, &arg.value);
             }
@@ -404,7 +404,7 @@ pub(crate) mod mysql {
                 self.put(tx);
                 return Err(e);
             }
-            let mut q = sqlx::query(&stmt.sql);
+            let mut q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             for arg in args {
                 q = bind_mysql(q, &arg.value);
             }
@@ -485,9 +485,9 @@ pub(crate) mod sqlite {
     }
 
     fn bind_sqlite<'q>(
-        mut q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+        mut q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
         args: &'q [BoundParam],
-    ) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+    ) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
         for arg in args {
             q = match &arg.value {
                 Value::Null => q.bind(Option::<String>::None),
@@ -521,7 +521,7 @@ pub(crate) mod sqlite {
             _session: &SessionVars,
         ) -> Result<RowBatch, SqlError> {
             let mut tx = self.take()?;
-            let q = sqlx::query(&stmt.sql);
+            let q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             let q = bind_sqlite(q, args);
             let rows_res = q.fetch_all(&mut *tx).await;
             let rows = match rows_res {
@@ -574,7 +574,7 @@ pub(crate) mod sqlite {
             _session: &SessionVars,
         ) -> Result<u64, SqlError> {
             let mut tx = self.take()?;
-            let q = sqlx::query(&stmt.sql);
+            let q = sqlx::query(trusted_sql(stmt.sql.as_str()));
             let q = bind_sqlite(q, args);
             let result_res = q.execute(&mut *tx).await;
             match result_res {
