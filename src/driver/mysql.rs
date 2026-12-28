@@ -576,6 +576,8 @@ pub(crate) fn bind_mysql<'q>(
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 q.bind(i)
+            } else if let Some(u) = n.as_u64() {
+                q.bind(u)
             } else if let Some(f) = n.as_f64() {
                 q.bind(f)
             } else {
@@ -622,8 +624,21 @@ fn decode_mysql_column(row: &MySqlRow, idx: usize, type_name: &str) -> Result<Va
     if is_integer && let Ok(v) = row.try_get::<Option<i64>, _>(idx) {
         return Ok(v.map(|n| Value::Number(n.into())).unwrap_or(Value::Null));
     }
-    let is_float = upper == "FLOAT" || upper == "DOUBLE";
-    if is_float && let Ok(v) = row.try_get::<Option<f64>, _>(idx) {
+    // The signed decoder refuses an unsigned column. The server also marks
+    // YEAR and BIT as unsigned.
+    if (is_integer || upper == "YEAR" || upper == "BIT")
+        && let Ok(v) = row.try_get::<Option<u64>, _>(idx)
+    {
+        return Ok(v.map(|n| Value::Number(n.into())).unwrap_or(Value::Null));
+    }
+    if upper == "FLOAT"
+        && let Ok(v) = row.try_get::<Option<f32>, _>(idx)
+    {
+        return Ok(v.map_or(Value::Null, super::f32_json));
+    }
+    if upper == "DOUBLE"
+        && let Ok(v) = row.try_get::<Option<f64>, _>(idx)
+    {
         return Ok(v
             .and_then(serde_json::Number::from_f64)
             .map(Value::Number)

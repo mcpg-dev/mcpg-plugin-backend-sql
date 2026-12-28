@@ -45,6 +45,19 @@ pub(crate) fn trusted_sql<S>(sql: S) -> sqlx::AssertSqlSafe<S> {
     sqlx::AssertSqlSafe(sql)
 }
 
+/// The shortest decimal form that gives the same 32-bit float: 1.1, not
+/// 1.100000023841858. `null` for a value that JSON cannot carry.
+#[cfg(any(feature = "postgres", feature = "mysql"))]
+pub(crate) fn f32_json(value: f32) -> Value {
+    value
+        .to_string()
+        .parse()
+        .ok()
+        .and_then(serde_json::Number::from_f64)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
+}
+
 #[cfg(feature = "postgres")]
 pub mod postgres;
 

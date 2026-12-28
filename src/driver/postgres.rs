@@ -703,7 +703,21 @@ fn decode_pg_column(row: &PgRow, idx: usize, type_name: &str) -> Result<Value, S
             Err(e) => Err(e.to_string()),
         };
     }
-    if matches!(type_name, "FLOAT4" | "FLOAT8" | "REAL" | "DOUBLE PRECISION") {
+    if type_name == "OID" {
+        return match row.try_get::<Option<sqlx::postgres::types::Oid>, _>(idx) {
+            Ok(Some(v)) => Ok(Value::Number(v.0.into())),
+            Ok(None) => Ok(Value::Null),
+            Err(e) => Err(e.to_string()),
+        };
+    }
+    if matches!(type_name, "FLOAT4" | "REAL") {
+        return match row.try_get::<Option<f32>, _>(idx) {
+            Ok(Some(v)) => Ok(super::f32_json(v)),
+            Ok(None) => Ok(Value::Null),
+            Err(e) => Err(e.to_string()),
+        };
+    }
+    if matches!(type_name, "FLOAT8" | "DOUBLE PRECISION") {
         return match row.try_get::<Option<f64>, _>(idx) {
             Ok(Some(v)) => Ok(serde_json::Number::from_f64(v)
                 .map(Value::Number)
