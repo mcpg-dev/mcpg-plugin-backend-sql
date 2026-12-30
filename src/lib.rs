@@ -2281,6 +2281,7 @@ impl SqlBackendPlugin {
                 request.identity.as_ref(),
                 request.client.as_ref(),
             )
+            .inspect_err(|e| warn!(profile = backend_name, error = %e, "an expression of the configuration failed"))
             .map_err(BackendError::from)?;
         }
 
@@ -2777,6 +2778,7 @@ impl SqlBackendPlugin {
                 request.identity.as_ref(),
                 request.client.as_ref(),
             )
+            .inspect_err(|e| warn!(profile = backend_name, error = %e, "an expression of the configuration failed"))
             .map_err(BackendError::from)?;
         }
 
@@ -2959,6 +2961,7 @@ fn try_emit_charge(
     if let Some(c) = runtime.cost.as_ref() {
         let amount = c
             .compute(args, row_count, payload_bytes)
+            .inspect_err(|e| warn!(profile = backend_name, error = %e, "the cost of a call failed"))
             .map_err(BackendError::from)?;
         crate::cost::emit_charge(
             backend_name,

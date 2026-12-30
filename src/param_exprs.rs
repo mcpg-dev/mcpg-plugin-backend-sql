@@ -122,24 +122,23 @@ pub fn evaluate_with_client(
     // derivations are deterministic — document it in the config
     // example if operators start relying on it.
     for expr in exprs {
-        let args_cel = json_to_cel(&Value::Object(obj.clone()));
+        let snapshot = Value::Object(obj.clone());
         let mut ctx = CelContext::default();
-        ctx.add_variable("arguments", args_cel).map_err(|e| {
-            SqlError::InvalidSpec(format!("param_exprs['{}']: bind arguments: {e}", expr.name))
-        })?;
-        ctx.add_variable("identity", identity_cel.clone())
-            .map_err(|e| {
-                SqlError::InvalidSpec(format!("param_exprs['{}']: bind identity: {e}", expr.name))
+        for (variable, value) in [
+            ("arguments", json_to_cel(&snapshot)),
+            ("identity", identity_cel.clone()),
+            ("client", client_cel.clone()),
+        ] {
+            ctx.add_variable(variable, value).map_err(|_| {
+                SqlError::InvalidSpec(format!(
+                    "param_exprs['{}']: the {variable} cannot be read",
+                    expr.name
+                ))
             })?;
-        ctx.add_variable("client", client_cel.clone())
-            .map_err(|e| {
-                SqlError::InvalidSpec(format!("param_exprs['{}']: bind client: {e}", expr.name))
-            })?;
+        }
         let out = expr.program.execute(&ctx).map_err(|e| {
-            SqlError::InvalidSpec(format!(
-                "param_exprs['{}'] failed: {e} (source: {})",
-                expr.name, expr.source
-            ))
+            let reason = failure_reason(&e, &expr.source, &snapshot);
+            SqlError::InvalidSpec(format!("param_exprs['{}']: {reason}", expr.name))
         })?;
         let json_value = cel_to_json(out);
         if obj.contains_key(&expr.name) {
@@ -152,6 +151,43 @@ pub fn evaluate_with_client(
         obj.insert(expr.name.clone(), json_value);
     }
     Ok(())
+}
+
+/// Why an expression failed, in words for the caller of a tool: never its
+/// source, a value, or the text of the CEL library, which quotes values.
+pub(crate) fn failure_reason(
+    error: &cel::ExecutionError,
+    source: &str,
+    arguments: &Value,
+) -> String {
+    use cel::ExecutionError as E;
+    match error {
+        E::NoSuchKey(name) if arguments.get(name.as_str()).is_none() && reads(source, name) => {
+            format!("the argument '{name}' is missing")
+        }
+        E::NoSuchKey(_) => "a value that it reads is missing".to_owned(),
+        E::UnexpectedType { .. }
+        | E::UnsupportedTargetType { .. }
+        | E::NotSupportedAsMethod { .. }
+        | E::NoSuchOverload
+        | E::ValuesNotComparable(..)
+        | E::UnsupportedBinaryOperator(..) => {
+            "it does not accept the type of an argument or another value".to_owned()
+        }
+        _ => "it has no result for this call".to_owned(),
+    }
+}
+
+/// Whether `source` reads the argument as a plain `arguments.<name>`.
+fn reads(source: &str, name: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let plain = format!("arguments.{name}");
+    name.chars().all(part)
+        && (1..=64).contains(&name.len())
+        && source.match_indices(&plain).any(|(at, _)| {
+            !source[..at].ends_with(|c| part(c) || c == '.')
+                && !source[at + plain.len()..].starts_with(part)
+        })
 }
 
 /// The `identity` variable's JSON shape. Explicit keys rather than a
@@ -339,14 +375,28 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_reports_runtime_failure_source() {
-        // Runtime CEL failure (e.g. field access on null) should
-        // surface the expression source so operators can debug.
-        let exprs = one("bad", "arguments.missing.deeply.nested");
-        let mut args = json!({});
-        let err = evaluate_into(&mut args, &exprs, None).unwrap_err();
-        assert!(matches!(&err, SqlError::InvalidSpec(msg)
-                if msg.contains("bad") && msg.contains("arguments.missing")));
+    fn a_failure_names_the_argument_and_not_the_source() {
+        for (source, want) in [
+            (
+                "'in-the-source' + arguments.missing.deeply",
+                "param_exprs['bad']: the argument 'missing' is missing",
+            ),
+            (
+                "'in-the-source' + arguments.n",
+                "param_exprs['bad']: it does not accept the type of an argument or another value",
+            ),
+            (
+                "'in-the-source' + identity.nothing",
+                "param_exprs['bad']: a value that it reads is missing",
+            ),
+        ] {
+            let mut args = json!({"n": 1});
+            let err = evaluate_into(&mut args, &one("bad", source), None).unwrap_err();
+            assert!(
+                matches!(&err, SqlError::InvalidSpec(msg) if msg == want),
+                "{source}: {err:?}"
+            );
+        }
     }
 
     #[test]

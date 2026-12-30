@@ -206,17 +206,11 @@ impl BackendCost {
         let mut ctx = cel::Context::default();
         ctx.add_variable_from_value("arguments", crate::cel_value_from_json(arguments));
         let result = program.execute(&ctx).map_err(|e| {
-            SqlError::InvalidSpec(format!(
-                "cost.expression evaluation failed: {e} (source: {})",
-                self.source,
-            ))
+            let reason = crate::param_exprs::failure_reason(&e, &self.source, arguments);
+            SqlError::InvalidSpec(format!("cost.expression: {reason}"))
         })?;
         cel_value_to_f64(&result).ok_or_else(|| {
-            SqlError::InvalidSpec(format!(
-                "cost.expression must evaluate to a positive number, got {result:?} \
-                 (source: {})",
-                self.source,
-            ))
+            SqlError::InvalidSpec("cost.expression: its result is not a positive number".into())
         })
     }
 
